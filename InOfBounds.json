@@ -1,0 +1,9 @@
+{
+  "Author": "upvoter22",
+  "Name": "In of Bounds",
+  "InternalName": "InOfBounds",
+  "Punchline": "Remember not to go out of bounds!",
+  "Description": "/iob to go out of bounds!!!\n/noclip to enjoy a nice cup of hot chocolate\n/ghost to freeze your character model for other players while you be heckin naughty\n/spot save [name] saves your address for santa!!!\n/spot [number] teleports you to your saved coordinates\n/swim through the air like a fish\n/nudge [up/down/forward/back/left/right] defaults to the menu value\ndismount anywhere\nmount and fly in cities\nuse wisely",
+  "ApplicableVersion": "any",
+  "Tags": [ "mount", "dismount", "noclip", "teleport", "movement", "utility" ]
+}
