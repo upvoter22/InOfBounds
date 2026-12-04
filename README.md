@@ -1,8 +1,9 @@
 # In of Bounds
 
-*Remember not to go out of bounds!*
+*Remember not to go out of bounds!* MERRY CHRISTMAS OOBCORD
 
-A Dalamud plugin for FFXIV (XIVLauncher) with an 8-bit Christmas look.
+<img width="774" height="500" alt="image" src="https://github.com/user-attachments/assets/9f0c2842-b5d5-4677-b8e2-fd0cc290d783" />
+
 
 ## Install
 
@@ -33,16 +34,5 @@ Updates show up in the plugin installer like any other plugin.
 
 Click to teleport is turned on in the window (Teleport page).
 
-## Building
 
-Requires the .NET 10 SDK and a Dalamud dev environment.
 
-```
-dotnet build -c Release
-```
-
-The packaged plugin is `bin/Release/InOfBounds/latest.zip`.
-
-## Disclaimer
-
-Third-party tools are against the FFXIV Terms of Service. Use at your own risk, and use wisely.
