@@ -46,18 +46,30 @@ internal sealed unsafe class MovementHooks : IDisposable
     private delegate byte InputQueryDelegate(nint inputData, int inputId);
 
     private readonly Plugin plugin;
-    private readonly Hook<SetPositionDelegate> setPositionHook;
-    private readonly Hook<SetRotationDelegate> setRotationHook;
-    private readonly Hook<InputQueryDelegate> inputDownHook;
-    private readonly Hook<InputQueryDelegate> inputPressedHook;
+    private readonly Hook<SetPositionDelegate>? setPositionHook;
+    private readonly Hook<SetRotationDelegate>? setRotationHook;
+    private readonly Hook<InputQueryDelegate>? inputDownHook;
+    private readonly Hook<InputQueryDelegate>? inputPressedHook;
 
     public MovementHooks(Plugin plugin, ISigScanner sigScanner, IGameInteropProvider interop)
     {
         this.plugin = plugin;
-        setPositionHook = interop.HookFromAddress<SetPositionDelegate>(sigScanner.ScanText(SetPositionSig), SetPositionDetour);
-        setRotationHook = interop.HookFromAddress<SetRotationDelegate>(sigScanner.ScanText(SetRotationSig), SetRotationDetour);
-        inputDownHook = interop.HookFromAddress<InputQueryDelegate>(sigScanner.ScanText(InputDownSig), InputDownDetour);
-        inputPressedHook = interop.HookFromAddress<InputQueryDelegate>(sigScanner.ScanText(InputPressedSig), InputPressedDetour);
+
+        // All four must be found before anything is hooked; otherwise noclip, swim and
+        // city mount are switched off (Available = false) and the rest of the plugin runs.
+        if (!sigScanner.TryScanText(SetPositionSig, out var setPositionAddress) ||
+            !sigScanner.TryScanText(SetRotationSig, out var setRotationAddress) ||
+            !sigScanner.TryScanText(InputDownSig, out var inputDownAddress) ||
+            !sigScanner.TryScanText(InputPressedSig, out var inputPressedAddress))
+        {
+            plugin.Log.Warning("Movement hooks: game functions not found; noclip, swim and city mount disabled.");
+            return;
+        }
+
+        setPositionHook = interop.HookFromAddress<SetPositionDelegate>(setPositionAddress, SetPositionDetour);
+        setRotationHook = interop.HookFromAddress<SetRotationDelegate>(setRotationAddress, SetRotationDetour);
+        inputDownHook = interop.HookFromAddress<InputQueryDelegate>(inputDownAddress, InputDownDetour);
+        inputPressedHook = interop.HookFromAddress<InputQueryDelegate>(inputPressedAddress, InputPressedDetour);
 
         setPositionHook.Enable();
         setRotationHook.Enable();
@@ -65,11 +77,26 @@ internal sealed unsafe class MovementHooks : IDisposable
         inputPressedHook.Enable();
     }
 
+    /// <summary>False when a game update broke these signatures (noclip, swim and city mount need them).</summary>
+    public bool Available => setPositionHook != null;
+
     /// <summary>Sets an object's position through the game (also updates its model).</summary>
-    public void SetPosition(nint obj, Vector3 position) => setPositionHook.Original(obj, position.X, position.Y, position.Z);
+    public void SetPosition(nint obj, Vector3 position)
+    {
+        if (setPositionHook != null)
+            setPositionHook.Original(obj, position.X, position.Y, position.Z);
+        else if (obj != 0)
+            ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj)->Position = position;
+    }
 
     /// <summary>Sets an object's rotation through the game (also updates its model).</summary>
-    public void SetRotation(nint obj, float rotation) => setRotationHook.Original(obj, rotation);
+    public void SetRotation(nint obj, float rotation)
+    {
+        if (setRotationHook != null)
+            setRotationHook.Original(obj, rotation);
+        else if (obj != 0)
+            ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj)->Rotation = rotation;
+    }
 
     /// <summary>The player's own Jump binding is held (keyboard or gamepad) — read past our suppression.</summary>
     public bool JumpHeld => IsHeld(JumpInputId) || IsHeld(PadJumpInputId);
@@ -81,7 +108,7 @@ internal sealed unsafe class MovementHooks : IDisposable
     private bool IsHeld(int inputId)
     {
         var ui = (nint)FFXIVClientStructs.FFXIV.Client.UI.UIInputData.Instance(); // inherits InputData at offset 0
-        return ui != 0 && inputDownHook.Original(ui, inputId) != 0;
+        return ui != 0 && inputDownHook != null && inputDownHook.Original(ui, inputId) != 0;
     }
 
     private static bool IsJump(int inputId) => inputId is JumpInputId or PadJumpInputId;
@@ -98,7 +125,7 @@ internal sealed unsafe class MovementHooks : IDisposable
             z = p.Z;
         }
 
-        setPositionHook.Original(obj, x, y, z);
+        setPositionHook!.Original(obj, x, y, z);
     }
 
     private void SetRotationDetour(nint obj, float rotation)
@@ -106,23 +133,23 @@ internal sealed unsafe class MovementHooks : IDisposable
         if (Controls(obj))
             rotation = plugin.Free.Rotation;
 
-        setRotationHook.Original(obj, rotation);
+        setRotationHook!.Original(obj, rotation);
     }
 
     // While noclip/swim is moving you, the game never sees the jump key: no hop, no jump
     // animation, no jump sent to the server. The plugin reads Space / the gamepad
     // directly, so jump still means "swim / float upward".
     private byte InputDownDetour(nint data, int inputId) =>
-        IsJump(inputId) && plugin.Free.Active ? (byte)0 : inputDownHook.Original(data, inputId);
+        IsJump(inputId) && plugin.Free.Active ? (byte)0 : inputDownHook!.Original(data, inputId);
 
     private byte InputPressedDetour(nint data, int inputId) =>
-        IsJump(inputId) && plugin.Free.Active ? (byte)0 : inputPressedHook.Original(data, inputId);
+        IsJump(inputId) && plugin.Free.Active ? (byte)0 : inputPressedHook!.Original(data, inputId);
 
     public void Dispose()
     {
-        setPositionHook.Dispose();
-        setRotationHook.Dispose();
-        inputDownHook.Dispose();
-        inputPressedHook.Dispose();
+        setPositionHook?.Dispose();
+        setRotationHook?.Dispose();
+        inputDownHook?.Dispose();
+        inputPressedHook?.Dispose();
     }
 }

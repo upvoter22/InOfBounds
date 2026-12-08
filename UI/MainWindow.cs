@@ -184,8 +184,8 @@ internal sealed class MainWindow
         var chipX = wmax.X - 16 * s;
         chipX = DrawChip(dl, chipX, chipY, chipHeight, "TP", plugin.Config.TeleportEnabled,
             "Click to teleport", () => plugin.SetTeleport(!plugin.Config.TeleportEnabled), px, s, time);
-        chipX = DrawChip(dl, chipX, chipY, chipHeight, "GHOST", plugin.Config.GhostMode,
-            "Ghost mode  /ghost", () => plugin.SetGhost(!plugin.Config.GhostMode), px, s, time);
+        chipX = DrawChip(dl, chipX, chipY, chipHeight, "GHOST", plugin.GhostOn,
+            "Ghost mode  /ghost", () => plugin.SetGhost(!plugin.GhostOn), px, s, time);
         chipX = DrawChip(dl, chipX, chipY, chipHeight, "SWIM", plugin.Swim.Enabled,
             "Swim mode  /swim", () => plugin.SetSwim(!plugin.Swim.Enabled), px, s, time);
         DrawChip(dl, chipX, chipY, chipHeight, "NOCLIP", plugin.NoclipEnabled,
@@ -280,9 +280,11 @@ internal sealed class MainWindow
         Widgets.SectionHeader("GHOST MODE", 3);
         Widgets.BeginCard();
         {
-            var ghost = cfg.GhostMode;
+            var ghost = plugin.GhostOn;
             if (Widgets.PixelToggle("##ghost", "Ghost mode   /ghost", ref ghost))
                 plugin.SetGhost(ghost);
+            if (!plugin.Ghost.Available)
+                ImGui.TextColored(Theme.HollyHover, "Not available on this game version: other players see you move.");
 
             ImGui.Spacing();
             ImGui.TextColored(Theme.Gold, "Off");
@@ -309,6 +311,8 @@ internal sealed class MainWindow
             if (Widgets.PixelToggle("##noclip", "Noclip   /noclip", ref on))
                 plugin.SetNoclip(on);
             Widgets.Hint("Walk through walls and barriers.");
+            if (!plugin.Hooks.Available)
+                ImGui.TextColored(Theme.HollyHover, "Not available on this game version.");
 
             ImGui.Spacing();
             Widgets.Hint("Speed settings apply to noclip and to swim mode.");
@@ -579,6 +583,8 @@ internal sealed class MainWindow
                 plugin.SaveConfig();
             }
             Widgets.Hint("Allows you to dismount in places you normally can't.");
+            if (!plugin.Dismount.Available)
+                ImGui.TextColored(Theme.HollyHover, "Not available on this game version.");
 
             ImGui.Spacing();
             if (Widgets.PixelButton("##dismount_now", "DISMOUNT NOW", new Vector2(190, 34) * s))
@@ -599,7 +605,7 @@ internal sealed class MainWindow
         Widgets.SectionHeader("CITY MOUNT", 1);
         Widgets.BeginCard();
         {
-            if (!city.Available)
+            if (!city.Available || !plugin.Hooks.Available)
             {
                 Widgets.Hint("Not available on this game version.");
             }
@@ -649,6 +655,8 @@ internal sealed class MainWindow
             var on = plugin.Swim.Enabled;
             if (Widgets.PixelToggle("##swim", "Swim mode   /swim", ref on))
                 plugin.SetSwim(on);
+            if (!plugin.Hooks.Available)
+                ImGui.TextColored(Theme.HollyHover, "Not available on this game version.");
             Widgets.Hint("Swimming animation is client side only. Other players will see you walking in air if " +
                          "ghost mode is not toggled. Pair with /noclip for more fun.");
         }

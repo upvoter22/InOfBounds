@@ -46,37 +46,50 @@ internal sealed unsafe class DismountAnywhere : IDisposable
     private delegate void DismountDelegate(nint uiState, byte arg);
 
     private readonly Plugin plugin;
-    private readonly ExecuteCommandDelegate executeCommand;
-    private readonly DismountDelegate dismount;
-    private readonly Hook<GetIsAirDismountableDelegate> airDismountableHook;
-    private readonly Hook<DismountDelegate> dismountHook;
+    private readonly ExecuteCommandDelegate? executeCommand;
+    private readonly DismountDelegate? dismount;
+    private readonly Hook<GetIsAirDismountableDelegate>? airDismountableHook;
+    private readonly Hook<DismountDelegate>? dismountHook;
 
     public DismountAnywhere(Plugin plugin, ISigScanner sigScanner, IGameInteropProvider interop)
     {
         this.plugin = plugin;
 
-        // ScanText throws if a signature no longer matches (after a game patch
-        // changed the function), so the plugin fails to load loudly instead of
-        // calling into the wrong code.
-        executeCommand = Marshal.GetDelegateForFunctionPointer<ExecuteCommandDelegate>(
-            sigScanner.ScanText(ExecuteCommandSig));
+        // All three functions must be found before anything is hooked. If a game patch
+        // changed one, only this feature is switched off (Available = false) instead of
+        // calling into the wrong code or failing the whole plugin.
+        if (!sigScanner.TryScanText(ExecuteCommandSig, out var executeAddress) ||
+            !sigScanner.TryScanText(DismountSig, out var dismountAddress) ||
+            !sigScanner.TryScanText(GetIsAirDismountableSig, out var airDismountableAddress))
+        {
+            plugin.Log.Warning("Dismount Anywhere: game functions not found; feature disabled.");
+            return;
+        }
 
-        var dismountAddress = sigScanner.ScanText(DismountSig);
+        executeCommand = Marshal.GetDelegateForFunctionPointer<ExecuteCommandDelegate>(executeAddress);
         dismount = Marshal.GetDelegateForFunctionPointer<DismountDelegate>(dismountAddress);
         dismountHook = interop.HookFromAddress<DismountDelegate>(dismountAddress, DismountDetour);
-
         airDismountableHook = interop.HookFromAddress<GetIsAirDismountableDelegate>(
-            sigScanner.ScanText(GetIsAirDismountableSig), GetIsAirDismountableDetour);
+            airDismountableAddress, GetIsAirDismountableDetour);
 
         airDismountableHook.Enable();
         dismountHook.Enable();
     }
+
+    /// <summary>False when a game update broke this feature's signatures.</summary>
+    public bool Available => dismountHook != null;
 
     /// <summary>Dismount through the game's own handler (used by /dismount and the UI).</summary>
     public void DismountNow()
     {
         if (plugin.CityMount.Dismount())
             return; // the city mount is client-side: just take it off locally
+
+        if (dismount == null)
+        {
+            plugin.Print("Dismount Anywhere isn't available on this game version.");
+            return;
+        }
 
         if (!plugin.Condition[ConditionFlag.Mounted])
         {
@@ -105,7 +118,7 @@ internal sealed unsafe class DismountAnywhere : IDisposable
             // send the native grounded dismount command directly instead.
             if (plugin.Config.DismountEnabled && IsGroundedOnMount())
             {
-                executeCommand(DismountCommandId, 0, 0, 0, 0);
+                executeCommand!(DismountCommandId, 0, 0, 0, 0);
                 return;
             }
         }
@@ -116,12 +129,12 @@ internal sealed unsafe class DismountAnywhere : IDisposable
 
         // Airborne/underwater: the game sends a location-based dismount, gated by
         // GetIsAirDismountable — which the hook below forces to succeed.
-        dismountHook.Original(uiState, arg);
+        dismountHook!.Original(uiState, arg);
     }
 
     private byte GetIsAirDismountableDetour(nint uiState, Vector3* outPosition)
     {
-        var result = airDismountableHook.Original(uiState, outPosition);
+        var result = airDismountableHook!.Original(uiState, outPosition);
         if (result != 0 || !plugin.Config.DismountEnabled || !plugin.Condition[ConditionFlag.Mounted])
             return result;
 
@@ -148,7 +161,7 @@ internal sealed unsafe class DismountAnywhere : IDisposable
 
     public void Dispose()
     {
-        dismountHook.Dispose();
-        airDismountableHook.Dispose();
+        dismountHook?.Dispose();
+        airDismountableHook?.Dispose();
     }
 }

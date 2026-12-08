@@ -86,6 +86,8 @@ public sealed class Plugin : IDalamudPlugin
         AddCommand(NudgeCommand, OnNudgeCommand);
         AddCommand(WindowCommand, OnWindowCommand);
 
+        ReportUnavailableFeatures();
+
         framework.Update += OnFrameworkUpdate;
         clientState.TerritoryChanged += OnTerritoryChanged;
         pluginInterface.UiBuilder.Draw += window.Draw;
@@ -122,6 +124,29 @@ public sealed class Plugin : IDalamudPlugin
         commands.AddHandler(name, new CommandInfo(handler) { ShowInHelp = false });
 
     internal void Print(string message) => chat.Print(message, DisplayName);
+
+    /// <summary>Ghost mode is switched on and actually able to hide your movement.</summary>
+    internal bool GhostOn => Config.GhostMode && Ghost.Available;
+
+    /// <summary>
+    /// After a game update some signatures may no longer match. Those features switch
+    /// themselves off; say which ones once, so it's not a silent mystery.
+    /// </summary>
+    private void ReportUnavailableFeatures()
+    {
+        var missing = new System.Collections.Generic.List<string>();
+        if (!Dismount.Available) missing.Add("Dismount Anywhere");
+        if (!Ghost.Available) missing.Add("Ghost mode");
+        if (!Hooks.Available) missing.Add("Noclip, Swim mode");
+        if (!CityMount.Available || !Hooks.Available) missing.Add("City mount");
+        if (!CameraPatch.Available) missing.Add("Camera through walls");
+        if (missing.Count == 0)
+            return;
+
+        var list = string.Join(", ", missing);
+        Log.Warning($"Disabled after a game update: {list}");
+        chat.PrintError($"Not available on this game version (wait for a plugin update): {list}.", DisplayName);
+    }
 
     /// <summary>Runs an action on the game's framework thread (safe from UI callbacks).</summary>
     internal void OnFramework(Action action) => framework.RunOnFrameworkThread(action);
@@ -183,6 +208,12 @@ public sealed class Plugin : IDalamudPlugin
     {
         OnFramework(() =>
         {
+            if (on && !Hooks.Available)
+            {
+                Print("Noclip isn't available on this game version.");
+                return;
+            }
+
             if (on && Objects.LocalPlayer == null)
             {
                 Print("Can't enable noclip right now — no character loaded.");
@@ -191,6 +222,8 @@ public sealed class Plugin : IDalamudPlugin
 
             NoclipEnabled = on;
             Print(on ? "Noclip ON." : "Noclip OFF.");
+            if (on)
+                WarnGhostUnavailable();
         });
     }
 
@@ -198,9 +231,24 @@ public sealed class Plugin : IDalamudPlugin
     {
         OnFramework(() =>
         {
+            if (on && !Hooks.Available)
+            {
+                Print("Swim mode isn't available on this game version.");
+                return;
+            }
+
             Swim.SetEnabled(on);
             Print(on ? "Swim mode ON (only you can see the swimming)." : "Swim mode OFF.");
+            if (on)
+                WarnGhostUnavailable();
         });
+    }
+
+    /// <summary>Ghost mode is wanted but broken by a game update: make sure the player knows others see them move.</summary>
+    private void WarnGhostUnavailable()
+    {
+        if (Config.GhostMode && !Ghost.Available)
+            chat.PrintError("Ghost mode isn't available on this game version — other players WILL see you move.", DisplayName);
     }
 
     // ---- Saved spots ------------------------------------------------------------------
@@ -287,9 +335,10 @@ public sealed class Plugin : IDalamudPlugin
     {
         OnFramework(() =>
         {
-            if (!CityMount.Available)
+            if (!CityMount.Available || !Hooks.Available)
             {
-                Print("City mount isn't available on this game version.");
+                if (on)
+                    Print("City mount isn't available on this game version.");
                 return;
             }
 
@@ -307,7 +356,10 @@ public sealed class Plugin : IDalamudPlugin
             }
 
             if (CityMount.Mount(Config.CityMountId))
+            {
                 Print($"Riding {CityMount.MountName(Config.CityMountId)} (only you see it). Fly with the noclip controls.");
+                WarnGhostUnavailable();
+            }
         });
     }
 
@@ -325,6 +377,12 @@ public sealed class Plugin : IDalamudPlugin
     {
         OnFramework(() =>
         {
+            if (on && !Ghost.Available)
+            {
+                chat.PrintError("Ghost mode isn't available on this game version — other players see you move.", DisplayName);
+                return;
+            }
+
             Config.GhostMode = on;
             SaveConfig();
             if (on)
@@ -379,7 +437,7 @@ public sealed class Plugin : IDalamudPlugin
     /// </summary>
     private void SyncMovement()
     {
-        var wantFree = NoclipEnabled || Swim.Enabled || CityMount.Active;
+        var wantFree = Hooks.Available && (NoclipEnabled || Swim.Enabled || CityMount.Active);
         if (wantFree && !Free.Active)
         {
             if (!Free.Begin())
@@ -390,7 +448,7 @@ public sealed class Plugin : IDalamudPlugin
             Free.End();
         }
 
-        var wantLock = Free.Active && Config.GhostMode;
+        var wantLock = Free.Active && GhostOn;
         if (wantLock && !Ghost.Locked)
             Ghost.Lock();
         else if (!wantLock && Ghost.Locked)

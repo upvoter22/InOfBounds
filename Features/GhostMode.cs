@@ -33,8 +33,8 @@ internal sealed unsafe class GhostMode : IDisposable
     private delegate void SendPositionDelegate(nint self, nint data, int flag);
 
     private readonly Plugin plugin;
-    private readonly Hook<SendPositionDelegate> sendPositionHook;
-    private readonly Hook<SendPositionDelegate> sendPositionInstanceHook;
+    private readonly Hook<SendPositionDelegate>? sendPositionHook;
+    private readonly Hook<SendPositionDelegate>? sendPositionInstanceHook;
 
     private Vector3 lockedPosition;
     private float lockedRotation;
@@ -43,13 +43,26 @@ internal sealed unsafe class GhostMode : IDisposable
     public GhostMode(Plugin plugin, ISigScanner sigScanner, IGameInteropProvider interop)
     {
         this.plugin = plugin;
-        sendPositionHook = interop.HookFromAddress<SendPositionDelegate>(
-            sigScanner.ScanText(SendPositionSig), SendPositionDetour);
-        sendPositionInstanceHook = interop.HookFromAddress<SendPositionDelegate>(
-            sigScanner.ScanText(SendPositionInstanceSig), SendPositionInstanceDetour);
+
+        // Both senders must be found: hiding only one would leak positions in some zones.
+        if (!sigScanner.TryScanText(SendPositionSig, out var sendAddress) ||
+            !sigScanner.TryScanText(SendPositionInstanceSig, out var sendInstanceAddress))
+        {
+            plugin.Log.Warning("Ghost mode: position senders not found; feature disabled.");
+            return;
+        }
+
+        sendPositionHook = interop.HookFromAddress<SendPositionDelegate>(sendAddress, SendPositionDetour);
+        sendPositionInstanceHook = interop.HookFromAddress<SendPositionDelegate>(sendInstanceAddress, SendPositionInstanceDetour);
         sendPositionHook.Enable();
         sendPositionInstanceHook.Enable();
     }
+
+    /// <summary>
+    /// False when a game update broke the sender signatures. Then nothing is withheld:
+    /// other players see every move, so callers must never claim ghost mode is on.
+    /// </summary>
+    public bool Available => sendPositionHook != null && sendPositionInstanceHook != null;
 
     /// <summary>True while position updates are being withheld.</summary>
     public bool Locked { get; private set; }
@@ -57,6 +70,9 @@ internal sealed unsafe class GhostMode : IDisposable
     /// <summary>Starts withholding updates, pinning you where you stand now.</summary>
     public void Lock()
     {
+        if (!Available)
+            return;
+
         var obj = GameUtil.LocalObject(plugin.Objects);
         if (obj == null)
             return;
@@ -96,19 +112,19 @@ internal sealed unsafe class GhostMode : IDisposable
     {
         if (Locked)
             return;
-        sendPositionHook.Original(self, data, flag);
+        sendPositionHook!.Original(self, data, flag);
     }
 
     private void SendPositionInstanceDetour(nint self, nint data, int flag)
     {
         if (Locked)
             return;
-        sendPositionInstanceHook.Original(self, data, flag);
+        sendPositionInstanceHook!.Original(self, data, flag);
     }
 
     public void Dispose()
     {
-        sendPositionHook.Dispose();
-        sendPositionInstanceHook.Dispose();
+        sendPositionHook?.Dispose();
+        sendPositionInstanceHook?.Dispose();
     }
 }

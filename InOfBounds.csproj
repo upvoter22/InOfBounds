@@ -1,7 +1,7 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
     <!-- Always 69.67.x — only the last number ever changes. -->
-    <Version>69.67.2.0</Version>
+    <Version>69.67.3.0</Version>
     <RootNamespace>InOfBounds</RootNamespace>
     <Description>Remember not to go out of bounds!</Description>
   </PropertyGroup>
