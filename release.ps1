@@ -6,6 +6,11 @@ Set-Location $PSScriptRoot
 $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
 if (-not $gh) { $gh = 'C:\Program Files\GitHub CLI\gh.exe' }
 
+# Stop before anything changes if GitHub has commits this copy doesn't (e.g. a README edited on the website).
+git fetch origin
+if ($LASTEXITCODE -ne 0) { throw 'Fetch failed.' }
+if (git rev-list HEAD..origin/main) { throw 'GitHub has newer commits: run "git pull --rebase" first, then release again.' }
+
 dotnet build -c Release
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 
@@ -42,6 +47,7 @@ ConvertTo-Json @($entry) -Depth 5 | Set-Content repo.json -Encoding utf8NoBOM
 git add -A
 git commit -m "Release $tag"
 git push origin main
+if ($LASTEXITCODE -ne 0) { throw 'Push failed - no release created.' }
 & $gh release create $tag bin\Release\InOfBounds\latest.zip --repo $repo --title "In of Bounds $version" --notes "In of Bounds $version"
 if ($LASTEXITCODE -ne 0) { throw 'Release failed.' }
 "Published $tag"
