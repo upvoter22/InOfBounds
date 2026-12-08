@@ -16,8 +16,6 @@
 
 3. Type `/xlplugins`, search for **In of Bounds**, and click **Install**.
 
-Updates show up in the plugin installer like any other plugin.
-
 ## Commands
 
 | Command | What it does |
